@@ -23,7 +23,7 @@ interface WeeklyViewProps {
   }) => Promise<void>;
   onUpdateTask?: (id: string, task: Partial<Task>) => Promise<void>;
   onDeleteTask: (id: string) => Promise<void>;
-  onSubmit: () => Promise<void>;
+  onSubmit?: () => Promise<void>;
   onPrevWeek: () => void;
   onNextWeek: () => void;
 }
@@ -32,7 +32,7 @@ export function WeeklyView({
   weekStart,
   weekEnd,
   tasks,
-  status,
+  status: propStatus,
   onAddTask,
   onUpdateTask,
   onDeleteTask,
@@ -43,7 +43,6 @@ export function WeeklyView({
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const editable = isTimesheetEditable(status);
 
   // Helper to resolve display name from project_id
   const getProjectLabel = (projectId?: string) => {
@@ -61,10 +60,22 @@ export function WeeklyView({
 
   const weekDates = days.map(toLocalDateStr);
 
-  // Calculate total hours
-  const totalHours = tasks.reduce((sum, t) => sum + (t.hours || 0), 0);
+  // Calculate total hours and dynamic status
+  const totalHours = tasks.reduce((sum, t) => sum + (Number(t.hours) || 0), 0);
   const targetHours = 40;
   const progressPercent = Math.min(100, Math.round((totalHours / targetHours) * 100));
+
+  const computedStatus: TimesheetStatus =
+    totalHours >= 40 ? "completed" : totalHours > 0 ? "incomplete" : "missing";
+
+  const getStatusBadge = (s: TimesheetStatus) => {
+    if (s === "completed") return { text: "COMPLETED", bg: "bg-emerald-100 text-emerald-800" };
+    if (s === "incomplete") return { text: "INCOMPLETE", bg: "bg-amber-100 text-amber-800" };
+    return { text: "MISSING", bg: "bg-rose-100 text-rose-700" };
+  };
+
+  const statusBadge = getStatusBadge(computedStatus);
+  const editable = true;
 
   const formatDateRange = (start: Date, end: Date) => {
     const startStr = start.toLocaleDateString("en-US", { day: "numeric" });
@@ -96,35 +107,44 @@ export function WeeklyView({
       {/* Main Container */}
       <div className="bg-white rounded-2xl border border-gray-100 p-8 shadow-sm space-y-8">
         {/* Header Section */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">This week’s timesheet</h1>
+            <div className="flex items-center gap-3">
+              <h1 className="text-2xl font-bold text-gray-900">This week’s timesheet</h1>
+              <span
+                className={`inline-block px-3 py-1 text-xs font-medium rounded-full tracking-wide ${statusBadge.bg}`}
+              >
+                {statusBadge.text}
+              </span>
+            </div>
             <p className="text-sm text-gray-400 mt-1">
               {formatDateRange(weekStart, weekEnd)}
             </p>
           </div>
 
-          {/* Progress Indicator */}
-          <div className="flex flex-col items-end min-w-[200px]">
-            <div className="flex items-center gap-2 text-xs font-medium text-gray-600 mb-1.5">
-              <span className="bg-gray-100 px-2 py-0.5 rounded text-gray-700 font-semibold">
-                {totalHours}/{targetHours} hrs
-              </span>
-              <span className="text-gray-400">{progressPercent}%</span>
-            </div>
+          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4">
+            {/* Progress Indicator */}
+            <div className="flex flex-col items-end min-w-[180px]">
+              <div className="flex items-center gap-2 text-xs font-medium text-gray-600 mb-1.5">
+                <span className="bg-gray-100 px-2 py-0.5 rounded text-gray-700 font-semibold">
+                  {totalHours}/{targetHours} hrs
+                </span>
+                <span className="text-gray-400">{progressPercent}%</span>
+              </div>
 
-            <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden flex">
-              <div
-                className="bg-orange-500 h-full transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
+              <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden flex">
+                <div
+                  className="bg-orange-500 h-full transition-all duration-300"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>
 
         {!editable && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            This timesheet is {status} and cannot be edited. Only draft or rejected timesheets allow changes.
+            This timesheet is {status} and cannot be edited.
           </div>
         )}
 

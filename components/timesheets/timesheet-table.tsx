@@ -7,8 +7,9 @@ import { DateRange, DayPicker } from "react-day-picker";
 import { format, isWithinInterval, startOfMonth, endOfMonth, subMonths, subDays, startOfYear, endOfYear } from "date-fns";
 import "react-day-picker/dist/style.css";
 
-import { Timesheet } from "@/types";
+import { Timesheet, TimesheetStatus } from "@/types";
 import { formatDateRange } from "@/lib/utils";
+import { getStoredStatus, getStoredTasks } from "@/lib/session-store";
 
 interface TimesheetTableProps {
   timesheets: Timesheet[];
@@ -16,6 +17,31 @@ interface TimesheetTableProps {
 
 export function TimesheetTable({ timesheets }: TimesheetTableProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [effectiveTimesheets, setEffectiveTimesheets] = useState<Timesheet[]>(timesheets);
+
+  useEffect(() => {
+    setEffectiveTimesheets(
+      timesheets.map((t) => {
+        const storedTasks = getStoredTasks(t.id, t.tasks);
+        const totalHours = storedTasks.reduce(
+          (sum, task) => sum + (Number(task.hours) || 0),
+          0
+        );
+        let computedStatus: TimesheetStatus = "missing";
+        if (totalHours >= 40) {
+          computedStatus = "completed";
+        } else if (totalHours > 0) {
+          computedStatus = "incomplete";
+        }
+        return {
+          ...t,
+          tasks: storedTasks,
+          total_hours: totalHours,
+          status: computedStatus,
+        };
+      })
+    );
+  }, [timesheets]);
 
   // Date Range Picker States
   const [selectedRange, setSelectedRange] = useState<DateRange | undefined>(undefined);
@@ -40,7 +66,7 @@ export function TimesheetTable({ timesheets }: TimesheetTableProps) {
 
   // Filter logic based on Date Range
   const filteredTimesheets = useMemo(() => {
-    return timesheets.filter((t) => {
+    return effectiveTimesheets.filter((t) => {
       if (statusFilter !== "all" && t.status.toLowerCase() !== statusFilter.toLowerCase()) {
         return false;
       }

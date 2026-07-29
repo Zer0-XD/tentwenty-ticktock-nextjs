@@ -39,9 +39,16 @@ export function WeeklyViewClient({
   useEffect(() => {
     const stored = getStoredTasks(timesheetId, initialTasks);
     setTasks(stored);
-    const storedStatus = getStoredStatus(timesheetId, initialStatus);
-    setTimesheetStatus(storedStatus);
-  }, [timesheetId, initialTasks, initialStatus]);
+  }, [timesheetId, initialTasks]);
+
+  // Keep stored status synced based on current total hours
+  useEffect(() => {
+    const totalHours = tasks.reduce((sum, t) => sum + (Number(t.hours) || 0), 0);
+    const status: TimesheetStatus =
+      totalHours >= 40 ? "completed" : totalHours > 0 ? "incomplete" : "missing";
+    updateStoredStatus(timesheetId, status);
+    setTimesheetStatus(status);
+  }, [timesheetId, tasks]);
 
   const handleAddTask = async (taskData: Omit<Task, "id" | "created_at">) => {
     setError(null);
@@ -92,21 +99,6 @@ export function WeeklyViewClient({
     }
   };
 
-  const handleSubmit = async () => {
-    setError(null);
-    try {
-      updateStoredStatus(timesheetId, "completed");
-      setTimesheetStatus("completed");
-
-      // Silently sync with server if endpoint available
-      fetch(`/api/timesheets/${timesheetId}/submit`, {
-        method: "POST",
-      }).catch(() => {});
-    } catch (err: any) {
-      setError(err?.message ?? "Failed to submit timesheet");
-    }
-  };
-
   const shiftWeek = (days: number) => {
     const d = new Date(currentWeekStart + "T00:00:00");
     d.setDate(d.getDate() + days);
@@ -130,7 +122,6 @@ export function WeeklyViewClient({
         onAddTask={handleAddTask}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteTask}
-        onSubmit={handleSubmit}
         onPrevWeek={() => shiftWeek(-7)}
         onNextWeek={() => shiftWeek(7)}
       />
