@@ -1,4 +1,4 @@
-import { promises as fs } from "fs";
+import { promises as fs, constants as fsConstants } from "fs";
 import path from "path";
 
 export interface MockUser {
@@ -29,16 +29,57 @@ export interface TimesheetRecord {
   updated_at: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const SOURCE_DATA_DIR = path.join(process.cwd(), "data");
+const TMP_DATA_DIR = path.join("/tmp", "ticktock-data");
+const SEED_FILES = ["users.json", "timesheets.json", "tasks.json"];
+
+// Serverless platforms (Vercel, Netlify, etc.) deploy the app onto a
+// read-only filesystem — only /tmp is writable, and it doesn't persist
+// across cold starts or across function instances. We still want writes
+// to work for demo purposes, so: try the bundled data dir first, and if
+// it's not writable, fall back to /tmp, seeding it from the bundled JSON
+// on first use. This makes data durable within a single warm instance,
+// but it WILL reset on cold start / redeploy — this is not real
+// persistence. For that, swap this file for a real database.
+let writableDataDirPromise: Promise<string> | null = null;
+
+async function getWritableDataDir(): Promise<string> {
+  if (!writableDataDirPromise) {
+    writableDataDirPromise = (async () => {
+      try {
+        await fs.access(SOURCE_DATA_DIR, fsConstants.W_OK);
+        return SOURCE_DATA_DIR;
+      } catch {
+        await fs.mkdir(TMP_DATA_DIR, { recursive: true });
+        for (const filename of SEED_FILES) {
+          const dest = path.join(TMP_DATA_DIR, filename);
+          try {
+            await fs.access(dest);
+          } catch {
+            const raw = await fs.readFile(
+              path.join(SOURCE_DATA_DIR, filename),
+              "utf-8"
+            );
+            await fs.writeFile(dest, raw, "utf-8");
+          }
+        }
+        return TMP_DATA_DIR;
+      }
+    })();
+  }
+  return writableDataDirPromise;
+}
 
 async function readJson<T>(filename: string): Promise<T[]> {
-  const filePath = path.join(DATA_DIR, filename);
+  const dir = await getWritableDataDir();
+  const filePath = path.join(dir, filename);
   const raw = await fs.readFile(filePath, "utf-8");
   return JSON.parse(raw) as T[];
 }
 
 async function writeJson<T>(filename: string, data: T[]): Promise<void> {
-  const filePath = path.join(DATA_DIR, filename);
+  const dir = await getWritableDataDir();
+  const filePath = path.join(dir, filename);
   await fs.writeFile(filePath, JSON.stringify(data, null, 2), "utf-8");
 }
 
