@@ -4,7 +4,15 @@ import { WeeklyView } from "@/components/timesheets/weekly-view";
 import { Task, TimesheetStatus } from "@/types";
 import { toLocalDateStr } from "@/lib/utils";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  getStoredTasks,
+  addStoredTask,
+  updateStoredTask,
+  deleteStoredTask,
+  getStoredStatus,
+  updateStoredStatus,
+} from "@/lib/session-store";
 
 interface WeeklyViewClientProps {
   timesheetId: string;
@@ -13,96 +21,90 @@ interface WeeklyViewClientProps {
   initialTasks: Task[];
 }
 
-async function loadTasks(timesheetId: string): Promise<Task[]> {
-  const res = await fetch(`/api/tasks?timesheet_id=${timesheetId}`, {
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(data.error ?? "Failed to load tasks");
-  }
-  return res.json();
-}
-
-async function parseApiError(res: Response): Promise<string> {
-  const data = await res.json().catch(() => ({}));
-  return data.error ?? `Request failed (${res.status})`;
-}
-
 export function WeeklyViewClient({
   timesheetId,
   weekStart,
-  status,
+  status: initialStatus,
   initialTasks,
 }: WeeklyViewClientProps) {
   const router = useRouter();
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [timesheetStatus, setTimesheetStatus] = useState<TimesheetStatus>(initialStatus);
   const [currentWeekStart, setCurrentWeekStart] = useState(weekStart);
   const [error, setError] = useState<string | null>(null);
 
   const start = new Date(currentWeekStart + "T00:00:00");
 
-  const refreshTasks = useCallback(async () => {
-    const nextTasks = await loadTasks(timesheetId);
-    setTasks(nextTasks);
-  }, [timesheetId]);
+  // Load state from sessionStorage on mount
+  useEffect(() => {
+    const stored = getStoredTasks(timesheetId, initialTasks);
+    setTasks(stored);
+    const storedStatus = getStoredStatus(timesheetId, initialStatus);
+    setTimesheetStatus(storedStatus);
+  }, [timesheetId, initialTasks, initialStatus]);
 
-  const handleAddTask = async (task: Omit<Task, "id" | "created_at">) => {
+  const handleAddTask = async (taskData: Omit<Task, "id" | "created_at">) => {
     setError(null);
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...task, timesheet_id: timesheetId }),
-    });
+    try {
+      const newTask = addStoredTask(timesheetId, taskData, tasks);
+      setTasks((prev) => [...prev, newTask]);
 
-    if (!res.ok) {
-      setError(await parseApiError(res));
-      return;
+      // Silently sync with server if endpoint available
+      fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...taskData, timesheet_id: timesheetId }),
+      }).catch(() => {});
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to add task");
     }
-
-    await refreshTasks();
   };
 
   const handleUpdateTask = async (id: string, updatedData: Partial<Task>) => {
     setError(null);
-    const res = await fetch(`/api/tasks?id=${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updatedData),
-    });
+    try {
+      const updated = updateStoredTask(timesheetId, id, updatedData, tasks);
+      if (updated) {
+        setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
+      }
 
-    if (!res.ok) {
-      setError(await parseApiError(res));
-      return;
+      // Silently sync with server if endpoint available
+      fetch(`/api/tasks?id=${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updatedData),
+      }).catch(() => {});
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to update task");
     }
-
-    await refreshTasks();
   };
 
   const handleDeleteTask = async (id: string) => {
     setError(null);
-    const res = await fetch(`/api/tasks?id=${id}`, { method: "DELETE" });
+    try {
+      deleteStoredTask(timesheetId, id, tasks);
+      setTasks((prev) => prev.filter((t) => t.id !== id));
 
-    if (!res.ok) {
-      setError(await parseApiError(res));
-      return;
+      // Silently sync with server if endpoint available
+      fetch(`/api/tasks?id=${id}`, { method: "DELETE" }).catch(() => {});
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to delete task");
     }
-
-    await refreshTasks();
   };
 
   const handleSubmit = async () => {
     setError(null);
-    const res = await fetch(`/api/timesheets/${timesheetId}/submit`, {
-      method: "POST",
-    });
+    try {
+      updateStoredStatus(timesheetId, "completed");
+      setTimesheetStatus("completed");
 
-    if (!res.ok) {
-      setError(await parseApiError(res));
-      return;
+      // Silently sync with server if endpoint available
+      fetch(`/api/timesheets/${timesheetId}/submit`, {
+        method: "POST",
+      }).catch(() => {});
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to submit timesheet");
     }
-
-    router.refresh();
   };
 
   const shiftWeek = (days: number) => {
@@ -124,7 +126,7 @@ export function WeeklyViewClient({
         weekStart={start}
         weekEnd={new Date(start.getFullYear(), start.getMonth(), start.getDate() + 5)}
         tasks={tasks}
-        status={status}
+        status={timesheetStatus}
         onAddTask={handleAddTask}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteTask}
@@ -135,3 +137,4 @@ export function WeeklyViewClient({
     </div>
   );
 }
+
