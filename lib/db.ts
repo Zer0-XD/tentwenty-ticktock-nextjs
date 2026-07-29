@@ -29,23 +29,25 @@ export interface TimesheetRecord {
   updated_at: string;
 }
 
+interface DbStore {
+  users: MockUser[];
+  timesheets: TimesheetRecord[];
+  tasks: TaskRecord[];
+}
+
 const SOURCE_DATA_DIR = path.join(process.cwd(), "data");
 const TMP_DATA_DIR = path.join("/tmp", "ticktock-data");
 const SEED_FILES = ["users.json", "timesheets.json", "tasks.json"];
 
-// Serverless platforms (Vercel, Netlify, etc.) deploy the app onto a
-// read-only filesystem — only /tmp is writable, and it doesn't persist
-// across cold starts or across function instances. We still want writes
-// to work for demo purposes, so: try the bundled data dir first, and if
-// it's not writable, fall back to /tmp, seeding it from the bundled JSON
-// on first use. This makes data durable within a single warm instance,
-// but it WILL reset on cold start / redeploy — this is not real
-// persistence. For that, swap this file for a real database.
-let writableDataDirPromise: Promise<string> | null = null;
+// Preserve in-memory state across Next.js HMR reloads & serverless warm lambdas
+const globalForDb = globalThis as unknown as {
+  mockDbStore: DbStore | null;
+  writableDirPromise: Promise<string> | null;
+};
 
 async function getWritableDataDir(): Promise<string> {
-  if (!writableDataDirPromise) {
-    writableDataDirPromise = (async () => {
+  if (!globalForDb.writableDirPromise) {
+    globalForDb.writableDirPromise = (async () => {
       try {
         await fs.access(SOURCE_DATA_DIR, fsConstants.W_OK);
         return SOURCE_DATA_DIR;
@@ -67,112 +69,125 @@ async function getWritableDataDir(): Promise<string> {
       }
     })();
   }
-  return writableDataDirPromise;
+  return globalForDb.writableDirPromise;
 }
 
-async function readJson<T>(filename: string): Promise<T[]> {
-  const dir = await getWritableDataDir();
-  const filePath = path.join(dir, filename);
-  const raw = await fs.readFile(filePath, "utf-8");
-  return JSON.parse(raw) as T[];
+async function getStore(): Promise<DbStore> {
+  if (!globalForDb.mockDbStore) {
+    const dir = await getWritableDataDir();
+    const [usersRaw, timesheetsRaw, tasksRaw] = await Promise.all([
+      fs.readFile(path.join(dir, "users.json"), "utf-8"),
+      fs.readFile(path.join(dir, "timesheets.json"), "utf-8"),
+      fs.readFile(path.join(dir, "tasks.json"), "utf-8"),
+    ]);
+
+    globalForDb.mockDbStore = {
+      users: JSON.parse(usersRaw),
+      timesheets: JSON.parse(timesheetsRaw),
+      tasks: JSON.parse(tasksRaw),
+    };
+  }
+  return globalForDb.mockDbStore;
 }
 
-async function writeJson<T>(filename: string, data: T[]): Promise<void> {
+async function saveKey<K extends keyof DbStore>(key: K): Promise<void> {
+  const store = await getStore();
   const dir = await getWritableDataDir();
-  const filePath = path.join(dir, filename);
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), "utf-8");
+  const filePath = path.join(dir, `${key}.json`);
+  await fs.writeFile(filePath, JSON.stringify(store[key], null, 2), "utf-8");
 }
 
 export const db = {
   users: {
     async findAll(): Promise<MockUser[]> {
-      return readJson<MockUser>("users.json");
+      const store = await getStore();
+      return store.users;
     },
     async findByEmail(email: string): Promise<MockUser | null> {
-      const users = await readJson<MockUser>("users.json");
-      return users.find((u) => u.email === email) ?? null;
+      const store = await getStore();
+      return store.users.find((u) => u.email === email) ?? null;
     },
     async findById(id: string): Promise<MockUser | null> {
-      const users = await readJson<MockUser>("users.json");
-      return users.find((u) => u.id === id) ?? null;
+      const store = await getStore();
+      return store.users.find((u) => u.id === id) ?? null;
     },
   },
   timesheets: {
     async findByUserId(userId: string): Promise<TimesheetRecord[]> {
-      const all = await readJson<TimesheetRecord>("timesheets.json");
-      return all
+      const store = await getStore();
+      return store.timesheets
         .filter((t) => t.user_id === userId)
         .sort((a, b) => b.week_start.localeCompare(a.week_start));
     },
     async findById(id: string): Promise<TimesheetRecord | null> {
-      const all = await readJson<TimesheetRecord>("timesheets.json");
-      return all.find((t) => t.id === id) ?? null;
+      const store = await getStore();
+      return store.timesheets.find((t) => t.id === id) ?? null;
     },
     async create(data: {
       user_id: string;
       week_start: string;
     }): Promise<TimesheetRecord> {
-      const all = await readJson<TimesheetRecord>("timesheets.json");
+      const store = await getStore();
       const record: TimesheetRecord = {
-        id: `ts-${Date.now()}`,
+        id: `ts-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         user_id: data.user_id,
         week_start: data.week_start,
         status: "incomplete",
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
-      all.push(record);
-      await writeJson("timesheets.json", all);
+      store.timesheets.push(record);
+      await saveKey("timesheets");
       return record;
     },
     async updateStatus(
       id: string,
       status: TimesheetRecord["status"]
     ): Promise<void> {
-      const all = await readJson<TimesheetRecord>("timesheets.json");
-      const idx = all.findIndex((t) => t.id === id);
+      const store = await getStore();
+      const idx = store.timesheets.findIndex((t) => t.id === id);
       if (idx !== -1) {
-        all[idx].status = status;
-        all[idx].updated_at = new Date().toISOString();
-        await writeJson("timesheets.json", all);
+        store.timesheets[idx].status = status;
+        store.timesheets[idx].updated_at = new Date().toISOString();
+        await saveKey("timesheets");
       }
     },
   },
   tasks: {
     async findByTimesheetId(timesheetId: string): Promise<TaskRecord[]> {
-      const all = await readJson<TaskRecord>("tasks.json");
-      return all.filter((t) => t.timesheet_id === timesheetId);
+      const store = await getStore();
+      return store.tasks.filter((t) => t.timesheet_id === timesheetId);
     },
     async create(data: Omit<TaskRecord, "id" | "created_at">): Promise<TaskRecord> {
-      const all = await readJson<TaskRecord>("tasks.json");
+      const store = await getStore();
       const record: TaskRecord = {
         ...data,
-        id: `task-${Date.now()}`,
+        id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         created_at: new Date().toISOString(),
       };
-      all.push(record);
-      await writeJson("tasks.json", all);
+      store.tasks.push(record);
+      await saveKey("tasks");
       return record;
     },
     async update(
       id: string,
       data: Partial<Omit<TaskRecord, "id" | "timesheet_id" | "created_at">>
     ): Promise<TaskRecord | null> {
-      const all = await readJson<TaskRecord>("tasks.json");
-      const idx = all.findIndex((t) => t.id === id);
+      const store = await getStore();
+      const idx = store.tasks.findIndex((t) => t.id === id);
       if (idx === -1) return null;
-      all[idx] = { ...all[idx], ...data };
-      await writeJson("tasks.json", all);
-      return all[idx];
+      store.tasks[idx] = { ...store.tasks[idx], ...data };
+      await saveKey("tasks");
+      return store.tasks[idx];
     },
     async delete(id: string): Promise<void> {
-      const all = await readJson<TaskRecord>("tasks.json");
-      const filtered = all.filter((t) => t.id !== id);
-      await writeJson("tasks.json", filtered);
+      const store = await getStore();
+      store.tasks = store.tasks.filter((t) => t.id !== id);
+      await saveKey("tasks");
     },
     async findById(id: string): Promise<TaskRecord | null> {
-      const all = await readJson<TaskRecord>("tasks.json");
-      return all.find((t) => t.id === id) ?? null;
+      const store = await getStore();
+      return store.tasks.find((t) => t.id === id) ?? null;
     },
   },
 };
