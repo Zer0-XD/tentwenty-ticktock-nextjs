@@ -75,7 +75,7 @@ export function WeeklyView({
   };
 
   const statusBadge = getStatusBadge(computedStatus);
-  const editable = true;
+  const editable = isTimesheetEditable(computedStatus);
 
   const formatDateRange = (start: Date, end: Date) => {
     const startStr = start.toLocaleDateString("en-US", { day: "numeric" });
@@ -144,7 +144,7 @@ export function WeeklyView({
 
         {!editable && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            This timesheet is {status} and cannot be edited.
+            This timesheet is {computedStatus} and cannot be edited.
           </div>
         )}
 

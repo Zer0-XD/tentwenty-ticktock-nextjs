@@ -17,30 +17,27 @@ interface TimesheetTableProps {
 
 export function TimesheetTable({ timesheets }: TimesheetTableProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [effectiveTimesheets, setEffectiveTimesheets] = useState<Timesheet[]>(timesheets);
 
-  useEffect(() => {
-    setEffectiveTimesheets(
-      timesheets.map((t) => {
-        const storedTasks = getStoredTasks(t.id, t.tasks);
-        const totalHours = storedTasks.reduce(
-          (sum, task) => sum + (Number(task.hours) || 0),
-          0
-        );
-        let computedStatus: TimesheetStatus = "missing";
-        if (totalHours >= 40) {
-          computedStatus = "completed";
-        } else if (totalHours > 0) {
-          computedStatus = "incomplete";
-        }
-        return {
-          ...t,
-          tasks: storedTasks,
-          total_hours: totalHours,
-          status: computedStatus,
-        };
-      })
-    );
+  const effectiveTimesheets = useMemo(() => {
+    return timesheets.map((t) => {
+      const storedTasks = getStoredTasks(t.id, t.tasks);
+      const totalHours = storedTasks.reduce(
+        (sum, task) => sum + (Number(task.hours) || 0),
+        0
+      );
+      let computedStatus: TimesheetStatus = "missing";
+      if (totalHours >= 40) {
+        computedStatus = "completed";
+      } else if (totalHours > 0) {
+        computedStatus = "incomplete";
+      }
+      return {
+        ...t,
+        tasks: storedTasks,
+        total_hours: totalHours,
+        status: computedStatus,
+      };
+    });
   }, [timesheets]);
 
   // Date Range Picker States

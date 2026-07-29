@@ -90,9 +90,12 @@ on this in a real deployment.
 | **typescript** | Static typing |
 | **eslint** + **eslint-config-next** | Linting |
 
-No external database, ORM, or state-management library is used — data is stored in
-flat JSON files under `/data` and read/written with Node's `fs` module
-(`lib/db.ts`), and UI state is plain React `useState`/props.
+No external database or ORM is used — data is stored in flat JSON files under `/data` and read/written with Node's `fs` module (`lib/db.ts`).
+
+### State Management Architecture: `sessionStorage` vs. Zustand
+
+- **Choice**: Browser `sessionStorage` (`lib/session-store.ts`) is used for client-side state persistence instead of global state libraries like Zustand.
+- **Rationale**: In Zustand or plain in-memory React state, refreshing the browser page (`F5`, `Ctrl+R`, or full page reloads) resets all in-memory store states back to initial defaults. Using `sessionStorage` ensures task modifications and calculated timesheet statuses (`COMPLETED`, `INCOMPLETE`, `MISSING`) persist seamlessly across browser refreshes and tab navigations while keeping session state cleanly isolated per tab without unnecessary store boilerplate.
 
 ---
 

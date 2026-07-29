@@ -13,11 +13,18 @@ export function getStoredTasks(timesheetId: string, initialTasks: Task[] = []): 
   const key = `${TASKS_KEY_PREFIX}${timesheetId}`;
   const raw = sessionStorage.getItem(key);
   if (raw === null) {
-    sessionStorage.setItem(key, JSON.stringify(initialTasks));
+    if (initialTasks.length > 0) {
+      sessionStorage.setItem(key, JSON.stringify(initialTasks));
+    }
     return initialTasks;
   }
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length === 0 && initialTasks.length > 0) {
+      sessionStorage.setItem(key, JSON.stringify(initialTasks));
+      return initialTasks;
+    }
+    return parsed;
   } catch {
     return initialTasks;
   }
