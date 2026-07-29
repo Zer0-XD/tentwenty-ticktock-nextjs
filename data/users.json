@@ -1,0 +1,16 @@
+[
+  {
+    "id": "user-1",
+    "email": "demo@ticktock.com",
+    "password": "password123",
+    "name": "John Doe",
+    "role": "manager"
+  },
+  {
+    "id": "user-2",
+    "email": "user@ticktock.com",
+    "password": "password123",
+    "name": "User Test",
+    "role": "user"
+  }
+]
