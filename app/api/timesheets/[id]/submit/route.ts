@@ -18,10 +18,10 @@ export async function POST(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  if (ts.status !== "draft") {
+  if (ts.status !== "incomplete") {
     return NextResponse.json({ error: "Already submitted" }, { status: 400 });
   }
 
-  await db.timesheets.updateStatus(id, "pending");
+  await db.timesheets.updateStatus(id, "incomplete");
   return NextResponse.json({ success: true });
 }
